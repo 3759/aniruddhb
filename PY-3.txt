@@ -1,0 +1,73 @@
+from textblob import TextBlob
+
+import sys, tweepy
+
+import matplotlib.pyplot as plt
+
+
+
+
+def percentage(part,whole):
+    return  100 * float(part)/float(whole)
+Consumer_Key = 'u7h8tnpRPJqaJeEP34UBstoJ9'
+Consumer_Secret = 'tdc4KzOwIA8LVGgMwZhlwUopbheawcPORmK7Lln3VFj692vtib'
+Access_Token = '1012203883953840128-KZxmpqoTXjSrEO8M44x0wX3QQ7A5sI'
+Access_Token_Secret = 'HhZ3wuWgJ5JfHVmGJcOIP3y1MQpQTakLGe7KGf7DmRRCB'
+
+auth = tweepy.OAuthHandler(Consumer_Key, Consumer_Secret)
+auth.set_access_token(Access_Token, Access_Token_Secret)
+
+api = tweepy.API(auth)
+
+searchTerm= input("Enter the most searched topic in twitter:")
+noofsearchTerms=int(input("Enter number you want to see of the serched topic:"))
+
+tweets= tweepy.Cursor(api.search,q=searchTerm).items(noofsearchTerms)
+
+positive=0
+negative=0
+neutral=0
+none=0
+polarity=0
+for tweet in tweets:
+    #print(tweet.text)
+    analysis= TextBlob(tweet.text)
+    polarity+=analysis.sentiment.polarity
+
+    if(analysis.sentiment.polarity==0):
+        neutral +=1
+    elif (analysis.sentiment.polarity <0.00):
+        negative += 1
+    elif (analysis.sentiment.polarity >0.00):
+        positive += 1
+    elif (analysis.sentiment.polarity > 0.00):
+        none += 1
+positive=percentage(positive,noofsearchTerms)
+negative=percentage(negative,noofsearchTerms)
+neutral=percentage(neutral,noofsearchTerms)
+none=percentage(none,noofsearchTerms)
+
+positive= format(positive, '.2f')
+negative= format(negative, '.2f')
+neutral= format(neutral, '.2f')
+none= format(none, '.2f')
+
+print('How people are reacting on',searchTerm,'by analyzing',str(noofsearchTerms),'Tweets')
+if(polarity==0):
+    print("Neutral")
+elif(polarity < 0):
+    print("Negative")
+elif(polarity > 0):
+    print("Positive")
+elif (polarity != 0):
+    print("none")
+fig=plt.gcf()
+labels=['Positive['+str(positive)+'%]','Neutral['+str(neutral)+'%]','Negative['+str(negative)+'%]','None['+str(none)+'%]']
+sizes = [positive,neutral,negative,none]
+colors=['yellowgreen','gold','red','black']
+patches,text=plt.pie(sizes,colors=colors,startangle=90)
+plt.legend(patches,labels)
+plt.title('How people are reacting on'+searchTerm+'by analyzing'+str(noofsearchTerms)+'Tweets')
+
+plt.tight_layout()
+plt.show()
