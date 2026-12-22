@@ -3,7 +3,7 @@ const fs = require('fs');
 const { execFileSync } = require('child_process');
 
 const url = 'https://dummyjson.com/products';
-const target = 's3://testsapdump/sap_unload_space/products.json';
+const target = '';
 
 try {
   execFileSync('curl', ['-fsS', url, '-o', 'products.json']);
