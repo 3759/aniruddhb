@@ -2,21 +2,25 @@ const fs = require('fs');
 const { execFileSync } = require('child_process');
 
 const url = 'https://dummyjson.com/products';
-const bucket = '';
-const s3Folder = '';
+const file = 'products.json';
+const target = 's3://testsapdump/sap_unload_space/products.json';
 
 try {
-  const command = `$r = Invoke-WebRequest -UseBasicParsing -Uri '${url}' -OutFile 'products.json' -PassThru; $r.StatusCode`;
-  const status = execFileSync('powershell', ['-NoProfile', '-Command', command]).toString().trim();
-  console.log('status =', status);
+  const command =
+    "$r = Invoke-WebRequest -UseBasicParsing " +
+    "-Uri '" + url + "' " +
+    "-OutFile '" + file + "' -PassThru; " +
+    "$r.StatusCode";
 
-  const data = JSON.parse(fs.readFileSync('products.json', 'utf8'));
+  const status = execFileSync('powershell', ['-NoProfile', '-Command', command]);
+  console.log('status =', status.toString().trim());
+
+  const data = JSON.parse(fs.readFileSync(file, 'utf8'));
   console.log('rows =', data.products.length);
 
-  // Copy the file to S3
-  execFileSync('aws', ['s3', 'cp', 'products.json', `s3://${bucket}/${s3Folder}/products.json`, '--region', 'us-east-1'], {
-    stdio: 'inherit',
-  });
+  const args = ['s3', 'cp', file, target, '--region', 'us-east-1'];
+  execFileSync('aws', args, { stdio: 'inherit' });
   console.log('uploaded to S3');
 } catch (err) {
   console.error('Failed:', err.message);
+}
