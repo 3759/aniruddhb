@@ -1,0 +1,79 @@
+CREATE OR REPLACE FILE FORMAT csv_t1
+  TYPE = 'CSV'
+  RECORD_DELIMITER = '\n'
+  FIELD_DELIMITER = ','
+  SKIP_HEADER = 1
+  PARSE_HEADER = FALSE
+  DATE_FORMAT = 'DD-MM-YYYY'
+  TIME_FORMAT = 'AUTO'
+  TIMESTAMP_FORMAT = 'AUTO'
+  BINARY_FORMAT = 'HEX'
+  ESCAPE = 'NONE'
+  ESCAPE_UNENCLOSED_FIELD = '\\'
+  TRIM_SPACE = TRUE
+  FIELD_OPTIONALLY_ENCLOSED_BY = '"'
+  NULL_IF = ('\\N', 'NULL', '')
+  COMPRESSION = 'AUTO'
+  ERROR_ON_COLUMN_COUNT_MISMATCH = FALSE
+  VALIDATE_UTF8 = TRUE
+  SKIP_BLANK_LINES = TRUE
+  REPLACE_INVALID_CHARACTERS = FALSE
+  EMPTY_FIELD_AS_NULL = TRUE
+  SKIP_BYTE_ORDER_MARK = TRUE
+  ENCODING = 'UTF8';
+
+
+
+
+
+
+
+CREATE OR REPLACE STAGE STAGE_DATA1
+
+  FILE_FORMAT = csv_t1;
+
+
+
+
+
+
+
+
+
+CREATE OR REPLACE TABLE em_ani (
+  ID INT, Name VARCHAR, Email VARCHAR, Phoneno VARCHAR,
+  Address VARCHAR, Companyname VARCHAR, Exp VARCHAR);
+
+
+--   sql
+-- ALTER PIPE pipe_emp_int SET PIPE_EXECUTION_PAUSED = TRUE;
+
+-- Resume it:
+
+-- sql
+-- ALTER PIPE pipe_emp_int SET PIPE_EXECUTION_PAUSED = FALSE;
+
+-- Check the status:
+
+-- sql
+-- SELECT SYSTEM$PIPE_STATUS('pipe_emp_int');
+
+
+
+list @stage_data1;
+
+CREATE OR REPLACE PIPE ani_pipe AS
+  COPY INTO em_ani
+  FROM @stage_data1
+  FILE_FORMAT = csv_t1;
+
+  show file formats ;
+
+SELECT SYSTEM$PIPE_STATUS('ANI_PIPE');
+
+select * from em_ani;
+
+list @stage_data1;
+select  $1 from @stage_data1/emp_1_win.csv.gz
+
+ALTER PIPE ani_pipe REFRESH;
