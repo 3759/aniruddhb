@@ -1,0 +1,22 @@
+const fs = require('fs');
+const { execFileSync } = require('child_process');
+
+// Add one line per API
+const apis = {
+  products: 'https://dummyjson.com/products',
+  users: 'https://dummyjson.com/users',
+};
+
+for (const [name, url] of Object.entries(apis)) {
+  try {
+    const file = `${name}.json`;
+    const command = `$ErrorActionPreference = 'Stop'; $r = Invoke-WebRequest -UseBasicParsing -Uri '${url}' -OutFile '${file}' -PassThru; $r.StatusCode`;
+    const status = execFileSync('powershell.exe', ['-NoProfile', '-Command', command]).toString().trim();
+    console.log(name, 'status =', status);
+
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    console.log(name, 'rows =', data[name].length);
+  } catch (err) {
+    console.error(name, 'failed:', err.message);
+  }
+}
