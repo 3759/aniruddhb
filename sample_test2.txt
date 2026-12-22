@@ -1,0 +1,15 @@
+const fs = require('fs');
+const { execFileSync } = require('child_process');
+
+const url = 'https://dummyjson.com/products';
+
+try {
+  const command = `$r = Invoke-WebRequest -UseBasicParsing -Uri '${url}' -OutFile 'products.json' -PassThru; $r.StatusCode`;
+  const status = execFileSync('powershell', ['-NoProfile', '-Command', command]).toString().trim();
+  console.log('status =', status);
+
+  const data = JSON.parse(fs.readFileSync('products.json', 'utf8'));
+  console.log('rows =', data.products.length);
+} catch (err) {
+  console.error('Failed:', err.message);
+}
