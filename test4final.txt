@@ -1,0 +1,36 @@
+const fs = require('fs');
+const path = require('path');
+const { execFileSync } = require('child_process');
+
+// Folder where the JSON files are saved
+const folder = 'C:\\Users\\aniruddh.banerjee\\Downloads\\concur-api-sample-code-main\\concur-api-sample-code-main\\SampleCode\\APIdata';
+
+// Add one line per API
+const apis = {
+  products: 'https://dummyjson.com/products',
+  users: 'https://dummyjson.com/users',
+};
+
+// Create the folder if it doesn't exist
+fs.mkdirSync(folder, { recursive: true });
+
+// Repeat for each API
+for (const [name, url] of Object.entries(apis)) {
+  try {
+    // Full path of the file, for example ...\APIdata\products.json
+    const file = path.join(folder, `${name}.json`);
+
+    // PowerShell downloads the data and returns the status code
+    const command = `$ErrorActionPreference = 'Stop'; $r = Invoke-WebRequest -UseBasicParsing -Uri '${url}' -OutFile '${file.replace(/'/g, "''")}' -PassThru; $r.StatusCode`;
+    const status = execFileSync('powershell.exe', ['-NoProfile', '-Command', command]).toString().trim();
+    console.log(name, 'status =', status);
+
+    // Read the saved file and count the records
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    console.log(name, 'rows =', data[name].length);
+    console.log('saved to', file);
+  } catch (err) {
+    // Show the error and continue with the next API
+    console.error(name, 'failed:', err.message);
+  }
+}
