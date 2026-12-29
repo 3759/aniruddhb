@@ -1,6 +1,6 @@
-// TEST SCRIPT: pulls ONLY report_ids (APPROVED reports changed in the last 7 days).
+// Pulls APPROVED reports changed in the last 7 days, with expenses, allocations and attendees.
 // Keep credentials.json (appID, clientSecret, refreshToken) in the same folder. Node.js 18+.
-// Run in PowerShell:  node concur_test_report_ids.js
+// Run in PowerShell:  node concur_pull_7days.js
 
 const fs = require('fs');                              // read and write files
 const path = require('path');                          // build folder and file paths
@@ -27,9 +27,23 @@ const DAYS = 7;                                              // fixed: last 7 da
 const credentialsFile = path.join(__dirname, 'credentials.json');    // secrets (never share or commit)
 const tokenFile = path.join(__dirname, 'concur_token.json');         // saved login token (also secret)
 
-// The only API link used in this test
+// API links. {…} is filled in by the program.
+const R = '/expensereports/v4/users/{userId}/context/{contextType}/reports/{reportId}';
 const API = {
   report_ids: '/api/v3.0/expense/reports?user=ALL&limit=100&approvalStatusCode=A_APPR&modifiedDateAfter={since}',
+  users: '/profile/identity/v4.1/Users/.search',       // needed to get userId for all links below
+  report: R,
+  expense: R + '/expenses',
+  allocation: R + '/expenses/{expenseId}/allocations',
+  attendee: R + '/expenses/{expenseId}/attendees',
+  // DISABLED: cash advance (not tested, needs cashadvance.read and an ID)
+  // cash_advance: '/cashadvance/v4.1/cashadvances/{cashAdvanceId}',
+  // DISABLED: the sheet's exceptions link is the same as the expense link
+  // exceptions: '/expensereports/v4/reports/{reportId}/exceptions',
+  // DISABLED: 401 in the sheet (receiptId is not collected by this script yet)
+  // users_list: '/profile/identity/v4/Users',
+  // receipt_status: '/spend-documents/v4/receipts/{receiptId}',
+  // receipt_image: '/spend-documents/v4/receipts/{receiptId}/representations?type=display',
 };
 
 // ---------- STEP 2: Login ----------
@@ -69,6 +83,29 @@ async function call(link, values = {}) {
   return text ? JSON.parse(text) : [];                     // empty reply = empty list
 }
 
+// Find one user by login ID (POST request)
+async function findUser(loginId) {
+  const res = await fetch(session.base + API.users, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${session.access}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({
+      schemas: ['urn:ietf:params:scim:api:messages:concur:2.0:SearchRequest'],
+      filter: `userName eq "${loginId}"`,
+    }),
+  });
+  if (!res.ok) throw new Error(`user search ${res.status}`);
+  const found = await res.json();
+  const user = found.Resources?.find(u => u.userName?.toLowerCase() === loginId.toLowerCase());
+  if (!user) throw new Error('user not found: ' + loginId);
+  return user;
+}
+
+// ---------- Collect rows, one "table" per API ----------
+const tables = {};
+const list = x => Array.isArray(x) ? x : (x?.content || x?.Items || (x ? [x] : []));
+const keep = (name, data, ids = {}) =>
+  (tables[name] ||= []).push(...list(data).map(r => ({ ...r, ...ids })));
+
 // ---------- Main program ----------
 async function main() {
   await login();
@@ -77,22 +114,52 @@ async function main() {
   const since = new Date(Date.now() - DAYS * 86400000).toISOString().slice(0, 10);
   const reports = [];
   let page = await call(API.report_ids, { since });
-  while (true) {                          // results come in pages of up to 100
+  while (true) {
     reports.push(...(page.Items || []));
     if (!page.NextPage) break;
     page = await call(page.NextPage);
   }
+  keep('report_ids', reports);
   console.log('approved reports changed since', since, ':', reports.length);
-  if (!reports.length) return;
+
+  const users = {};
+  let failures = 0;
+  for (const r of reports) {
+    try {
+      const owner = r.OwnerLoginID;
+      if (!users[owner]) {
+        users[owner] = await findUser(owner);
+        keep('users', users[owner]);
+      }
+      const v = { userId: users[owner].id, contextType: 'TRAVELER', reportId: r.ID };
+      const ids = { reportId: r.ID };
+      keep('report', await call(API.report, v), ids);
+      const expenses = list(await call(API.expense, v));
+      keep('expense', expenses, ids);
+      for (const e of expenses) {
+        const ev = { ...v, expenseId: e.expenseId };
+        const eids = { ...ids, expenseId: e.expenseId };
+        keep('allocation', await call(API.allocation, ev), eids);
+        const a = await call(API.attendee, ev);
+        keep('attendee', a.expenseAttendeeList || [], eids);
+      }
+    } catch (err) {
+      failures++;
+      console.error('report', r.ID, 'failed:', err.message);
+    }
+  }
 
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   fs.mkdirSync(folder, { recursive: true });
-  const file = path.join(folder, `report_ids_${stamp}.json`);
-  fs.writeFileSync(file, reports.map(x => JSON.stringify(x)).join('\n'));
-  console.log('saved', file);
+  for (const [name, rows] of Object.entries(tables)) {
+    if (!rows.length) continue;
+    const file = path.join(folder, `${name}_${stamp}.json`);
+    fs.writeFileSync(file, rows.map(x => JSON.stringify(x)).join('\n'));
+    console.log('saved', name, rows.length, 'rows to', file);
+  }
+  process.exitCode = failures ? 1 : 0;
 }
 
-// err.cause shows the real reason behind "fetch failed"
 main().catch(err => {
   console.error('run failed:', err.message, err.cause?.code || '', err.cause?.message || '');
   process.exitCode = 1;
