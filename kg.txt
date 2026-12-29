@@ -1,0 +1,120 @@
+"""Text -> knowledge graph (LangChain) -> Word document.
+
+Setup:   pip install langchain-experimental langchain-openai langchain-text-splitters networkx matplotlib python-docx
+Key:     PowerShell:  $env:OPENAI_API_KEY="your-key"
+Run:     python knowledge_graph_to_word.py                 (built-in made-up sample)
+         python knowledge_graph_to_word.py notes.txt       (your own .txt or .docx file)
+NOTE:    the text is sent to OpenAI. Do not use confidential data without approval.
+"""
+import os
+import sys
+
+import matplotlib
+matplotlib.use("Agg")                       # draw to a file, no window
+import matplotlib.pyplot as plt
+import networkx as nx
+from docx import Document as WordFile
+from docx.shared import Inches
+from langchain_core.documents import Document
+from langchain_experimental.graph_transformers import LLMGraphTransformer
+from langchain_openai import ChatOpenAI
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")   # change if your account uses another model
+OUTPUT = "knowledge_graph.docx"
+SAMPLE = """Asha is an employee in the Sales department. She submitted the expense report
+'Delhi Trip'. The report contains a hotel expense and a client dinner expense.
+The client dinner was attended by Asha and Ravi. Ravi works for Acme Ltd.
+The dinner cost is allocated to the Sales department."""
+
+
+# STEP 1: read the input text
+def read_text(path):
+    if path is None:
+        return SAMPLE
+    if path.lower().endswith(".docx"):      # paragraphs only, tables are not read
+        return "\n".join(p.text for p in WordFile(path).paragraphs)
+    with open(path, encoding="utf-8-sig") as f:
+        return f.read()
+
+
+# STEP 2: ask the model for entities and relationships, piece by piece
+def extract(text):
+    chunks = RecursiveCharacterTextSplitter(chunk_size=3000, chunk_overlap=200).split_text(text)
+    transformer = LLMGraphTransformer(llm=ChatOpenAI(model=MODEL, temperature=0))
+    return transformer.convert_to_graph_documents([Document(page_content=c) for c in chunks])
+
+
+# STEP 3: merge all pieces and remove duplicates
+def merge(graph_docs):
+    nodes, edges = {}, set()
+    for g in graph_docs:
+        for n in g.nodes:
+            nodes[str(n.id)] = n.type
+        for r in g.relationships:
+            source, target = str(r.source.id), str(r.target.id)
+            nodes.setdefault(source, r.source.type)
+            nodes.setdefault(target, r.target.type)
+            edges.add((source, r.type, target))
+    return nodes, sorted(edges)
+
+
+# STEP 4: draw the graph as a picture
+def draw(nodes, edges, picture):
+    graph = nx.DiGraph()
+    graph.add_nodes_from(nodes)
+    labels = {}
+    for source, relation, target in edges:
+        graph.add_edge(source, target)
+        labels.setdefault((source, target), []).append(relation)
+    pos = nx.spring_layout(graph, seed=1, k=2)
+    plt.figure(figsize=(11, 8))
+    nx.draw_networkx(graph, pos, node_color="#cfe2ff", node_size=1800, font_size=8, arrowsize=15)
+    nx.draw_networkx_edge_labels(graph, pos, {k: ", ".join(v) for k, v in labels.items()}, font_size=7)
+    plt.axis("off")
+    plt.tight_layout()
+    plt.savefig(picture, dpi=180)
+    plt.close()
+
+
+def add_table(doc, headings, rows):
+    table = doc.add_table(rows=1, cols=len(headings))
+    table.style = "Light Grid Accent 1"
+    for cell, heading in zip(table.rows[0].cells, headings):
+        cell.text = heading
+    for row in rows:
+        for cell, value in zip(table.add_row().cells, row):
+            cell.text = str(value)
+
+
+# STEP 5: write the Word document
+def save_word(nodes, edges):
+    picture = "knowledge_graph.png"
+    draw(nodes, edges, picture)
+    doc = WordFile()
+    doc.add_heading("Knowledge Graph", 0)
+    doc.add_paragraph(f"{len(nodes)} entities and {len(edges)} relationships. "
+                      "Extracted by an AI model, so please check them.")
+    doc.add_heading("Diagram", 1)
+    doc.add_picture(picture, width=Inches(6))
+    doc.add_heading("Entities", 1)
+    add_table(doc, ["No.", "Entity", "Type"],
+              [(i, name, kind) for i, (name, kind) in enumerate(sorted(nodes.items()), 1)])
+    doc.add_heading("Relationships", 1)
+    add_table(doc, ["From", "Relationship", "To"], edges)
+    doc.save(OUTPUT)
+
+
+def main():
+    if not os.getenv("OPENAI_API_KEY"):
+        sys.exit("Set OPENAI_API_KEY first (see the top of this file).")
+    text = read_text(sys.argv[1] if len(sys.argv) > 1 else None)
+    nodes, edges = merge(extract(text))
+    if not nodes:
+        sys.exit("No entities found. Check the input text.")
+    save_word(nodes, edges)
+    print(f"Saved {OUTPUT}: {len(nodes)} entities, {len(edges)} relationships")
+
+
+if __name__ == "__main__":
+    main()
